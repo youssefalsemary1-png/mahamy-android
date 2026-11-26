@@ -419,58 +419,17 @@ class _HomePageState extends State<HomePage> {
   Future<void> editTaskFeeling(int index) async {
     if (index < 0 || index >= taskFeelings.length) return;
 
-    final controller = TextEditingController(
-      text: taskFeelings[index],
-    );
-
     final result = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text(
-            'قول اللي حسيت بيه',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('حسيت بإيه وانت بتعمل المهمة دي؟'),
-              const SizedBox(height: 14),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                maxLines: 3,
-                maxLength: 120,
-                decoration: const InputDecoration(
-                  hintText: 'مثال: كنت مبسوط وأنا بعملها',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إلغاء'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(
-                  dialogContext,
-                  controller.text.trim(),
-                );
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
-      ),
+      builder: (dialogContext) {
+        return TaskFeelingDialog(
+          initialText: taskFeelings[index],
+        );
+      },
     );
 
-    controller.dispose();
-
     if (!mounted || result == null) return;
+    if (index >= taskFeelings.length) return;
 
     setState(() {
       taskFeelings[index] = result;
@@ -479,12 +438,13 @@ class _HomePageState extends State<HomePage> {
           : DateTime.now().toIso8601String();
     });
 
-    saveTasks();
+    await saveTasks();
 
     if (result.isNotEmpty) {
       addMonthlyEvent('feeling_saved');
     }
   }
+
       // ==================== المشاعر اليومية ====================
 
   Future<void> loadMoods() async {
@@ -1665,3 +1625,80 @@ class _HomePageState extends State<HomePage> {
     );
   }
 }
+
+class TaskFeelingDialog extends StatefulWidget {
+  final String initialText;
+
+  const TaskFeelingDialog({
+    super.key,
+    required this.initialText,
+  });
+
+  @override
+  State<TaskFeelingDialog> createState() =>
+      _TaskFeelingDialogState();
+}
+
+class _TaskFeelingDialogState extends State<TaskFeelingDialog> {
+  late final TextEditingController controller;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = TextEditingController(
+      text: widget.initialText,
+    );
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        title: const Text(
+          'قول اللي حسيت بيه',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('حسيت بإيه وانت بتعمل المهمة دي؟'),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              maxLines: 3,
+              maxLength: 120,
+              decoration: const InputDecoration(
+                hintText: 'مثال: كنت مبسوط وأنا بعملها',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop<String>();
+            },
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop<String>(
+                controller.text.trim(),
+              );
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
