@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -24,12 +23,11 @@ final FlutterLocalNotificationsPlugin notifications =
 
 const String tasksStorageKey = 'mahamy_saved_tasks';
 const String moodsStorageKey = 'mahamy_daily_moods';
+const String monthlyEventsKey = 'mahamy_monthly_events';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
   await initializeNotifications();
-
   runApp(const MahamyApp());
 }
 
@@ -54,7 +52,6 @@ Future<void> initializeNotifications() async {
             AndroidFlutterLocalNotificationsPlugin>();
 
     await androidPlugin?.requestNotificationsPermission();
-
     await scheduleAllNotifications();
   } catch (e) {
     debugPrint('Notification initialization error: $e');
@@ -63,7 +60,6 @@ Future<void> initializeNotifications() async {
 
 Future<void> scheduleAllNotifications() async {
   try {
-    // إلغاء التذكيرات السابقة قبل إعادة جدولتها.
     await notifications.cancelAll();
 
     final reminders = [
@@ -79,7 +75,6 @@ Future<void> scheduleAllNotifications() async {
     ];
 
     const remindHours = [7, 9, 11, 13, 15, 17, 19, 21, 22];
-
     final now = tz.TZDateTime.now(tz.local);
 
     for (int i = 0; i < reminders.length; i++) {
@@ -191,7 +186,7 @@ class _MahamyAppState extends State<MahamyApp> {
   }
 }
 
-// ==================== الصفحة الرئيسية والتنقل ====================
+// ==================== الصفحة الرئيسية ====================
 
 class HomePage extends StatefulWidget {
   final bool isDark;
@@ -217,6 +212,9 @@ class _HomePageState extends State<HomePage> {
 
   Map<String, String> dailyMoods = {};
 
+  // سجل الأحداث الذي تُبنى منه المقارنة الشهرية.
+  List<Map<String, String>> monthlyEvents = [];
+
   final TextEditingController myController = TextEditingController();
 
   final List<String> pageTitles = [
@@ -231,11 +229,74 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     loadTasks();
     loadMoods();
+    loadMonthlyEvents();
   }
 
   String get todayKey {
     final now = DateTime.now();
     return '${now.year}-${now.month}-${now.day}';
+  }
+
+  String monthKey(DateTime date) {
+    return '${date.year}-${date.month.toString().padLeft(2, '0')}';
+  }
+
+  // ==================== سجل الأحداث الشهري ====================
+
+  Future<void> loadMonthlyEvents() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(monthlyEventsKey);
+
+      if (saved == null) return;
+
+      final decoded = jsonDecode(saved);
+      if (decoded is! List) return;
+
+      final result = <Map<String, String>>[];
+
+      for (final item in decoded) {
+        if (item is Map) {
+          result.add({
+            'type': item['type']?.toString() ?? '',
+            'date': item['date']?.toString() ?? '',
+            'value': item['value']?.toString() ?? '',
+          });
+        }
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        monthlyEvents = result;
+      });
+    } catch (e) {
+      debugPrint('Loading monthly events error: $e');
+    }
+  }
+
+  Future<void> saveMonthlyEvents() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        monthlyEventsKey,
+        jsonEncode(monthlyEvents),
+      );
+    } catch (e) {
+      debugPrint('Saving monthly events error: $e');
+    }
+  }
+
+  void addMonthlyEvent(String type, {String value = ''}) {
+    setState(() {
+      monthlyEvents.add({
+        'type': type,
+        'date': DateTime.now().toIso8601String(),
+        'value': value,
+      });
+    });
+
+    saveMonthlyEvents();
   }
 
   // ==================== تحميل المهام ====================
@@ -248,7 +309,6 @@ class _HomePageState extends State<HomePage> {
       if (savedData == null) return;
 
       final decoded = jsonDecode(savedData);
-
       if (decoded is! List) return;
 
       final loadedTasks = <String>[];
@@ -310,7 +370,6 @@ class _HomePageState extends State<HomePage> {
 
   void addNewTask() {
     final task = myController.text.trim();
-
     if (task.isEmpty) return;
 
     setState(() {
@@ -322,6 +381,7 @@ class _HomePageState extends State<HomePage> {
 
     myController.clear();
     saveTasks();
+    addMonthlyEvent('task_added');
   }
 
   void deleteTask(int index) {
@@ -340,11 +400,18 @@ class _HomePageState extends State<HomePage> {
   void toggleTask(int index, bool? value) {
     if (index < 0 || index >= isFinished.length) return;
 
+    final wasFinished = isFinished[index];
+    final nowFinished = value ?? false;
+
     setState(() {
-      isFinished[index] = value ?? false;
+      isFinished[index] = nowFinished;
     });
 
     saveTasks();
+
+    if (!wasFinished && nowFinished) {
+      addMonthlyEvent('task_completed');
+    }
   }
 
   // ==================== جملة من القلب ====================
@@ -413,9 +480,12 @@ class _HomePageState extends State<HomePage> {
     });
 
     saveTasks();
-  }
 
-  // ==================== المشاعر اليومية ====================
+    if (result.isNotEmpty) {
+      addMonthlyEvent('feeling_saved');
+    }
+  }
+      // ==================== المشاعر اليومية ====================
 
   Future<void> loadMoods() async {
     try {
@@ -425,7 +495,6 @@ class _HomePageState extends State<HomePage> {
       if (saved == null) return;
 
       final decoded = jsonDecode(saved);
-
       if (decoded is! Map) return;
 
       final result = <String, String>{};
@@ -458,11 +527,43 @@ class _HomePageState extends State<HomePage> {
   }
 
   void selectMood(String mood) {
+    final previousMood = dailyMoods[todayKey];
+
     setState(() {
       dailyMoods[todayKey] = mood;
     });
 
     saveMoods();
+
+    // نسجل اليوم مرة واحدة فقط في إحصائيات المشاعر.
+    if (previousMood == null) {
+      addMonthlyEvent('mood_recorded', value: mood);
+    } else {
+      // تحديث الشعور المسجل في نفس اليوم.
+      final today = DateTime.now();
+
+      final index = monthlyEvents.lastIndexWhere((event) {
+        if (event['type'] != 'mood_recorded') return false;
+
+        try {
+          final date = DateTime.parse(event['date'] ?? '');
+          return date.year == today.year &&
+              date.month == today.month &&
+              date.day == today.day;
+        } catch (_) {
+          return false;
+        }
+      });
+
+      if (index >= 0) {
+        setState(() {
+          monthlyEvents[index]['value'] = mood;
+        });
+        saveMonthlyEvents();
+      } else {
+        addMonthlyEvent('mood_recorded', value: mood);
+      }
+    }
   }
 
   // ==================== الذكريات ====================
@@ -486,7 +587,360 @@ class _HomePageState extends State<HomePage> {
     return entries.reversed.toList();
   }
 
-  // ==================== الواجهة ====================
+  // ==================== إحصائيات الشهور ====================
+
+  Map<String, dynamic> monthlyStats(DateTime month) {
+    final key = monthKey(month);
+
+    final events = monthlyEvents.where((event) {
+      final dateText = event['date'] ?? '';
+
+      try {
+        return monthKey(DateTime.parse(dateText)) == key;
+      } catch (_) {
+        return false;
+      }
+    }).toList();
+
+    final added = events
+        .where((event) => event['type'] == 'task_added')
+        .length;
+
+    final completed = events
+        .where((event) => event['type'] == 'task_completed')
+        .length;
+
+    final feelings = events
+        .where((event) => event['type'] == 'feeling_saved')
+        .length;
+
+    final moodEvents = events
+        .where((event) => event['type'] == 'mood_recorded')
+        .toList();
+
+    final moodCounts = <String, int>{};
+
+    for (final event in moodEvents) {
+      final mood = event['value'] ?? '';
+      if (mood.isNotEmpty) {
+        moodCounts[mood] = (moodCounts[mood] ?? 0) + 1;
+      }
+    }
+
+    String mostCommonMood = '';
+
+    if (moodCounts.isNotEmpty) {
+      mostCommonMood = moodCounts.entries
+          .reduce((a, b) => a.value >= b.value ? a : b)
+          .key;
+    }
+
+    return {
+      'added': added,
+      'completed': completed,
+      'feelings': feelings,
+      'moodDays': moodEvents.length,
+      'mostMood': mostCommonMood,
+    };
+  }
+
+  String monthName(DateTime date) {
+    const months = [
+      'يناير',
+      'فبراير',
+      'مارس',
+      'أبريل',
+      'مايو',
+      'يونيو',
+      'يوليو',
+      'أغسطس',
+      'سبتمبر',
+      'أكتوبر',
+      'نوفمبر',
+      'ديسمبر',
+    ];
+
+    return '${months[date.month - 1]} ${date.year}';
+  }
+
+  String differenceText(int current, int previous) {
+    final difference = current - previous;
+
+    if (difference > 0) {
+      return 'زيادة $difference';
+    }
+
+    if (difference < 0) {
+      return 'أقل ${difference.abs()}';
+    }
+
+    return 'نفس العدد';
+  }
+
+  // ==================== واجهة المقارنة الشهرية ====================
+
+  Widget monthlyComparisonCard() {
+    final now = DateTime.now();
+
+    final previousMonth = DateTime(
+      now.year,
+      now.month - 1,
+      1,
+    );
+
+    final current = monthlyStats(now);
+    final previous = monthlyStats(previousMonth);
+
+    final textColor = widget.isDark ? Colors.white : lightText;
+    final accent = widget.isDark ? darkAccent : lightPrimary;
+
+    Widget statRow(
+      String title,
+      String key,
+      IconData icon,
+    ) {
+      final currentValue = current[key] as int;
+      final previousValue = previous[key] as int;
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(
+          children: [
+            Icon(icon, color: accent, size: 22),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: textColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '$currentValue',
+                  style: TextStyle(
+                    color: textColor,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                  ),
+                ),
+                Text(
+                  'السابق: $previousValue',
+                  style: const TextStyle(
+                    color: Colors.grey,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.compare_arrows, color: accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'أنا زمان وأنا دلوقتي',
+                    style: TextStyle(
+                      color: textColor,
+                      fontSize: 19,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Text(
+              'مقارنة بين ${monthName(now)} و${monthName(previousMonth)}',
+              style: TextStyle(
+                color: textColor.withValues(alpha: 0.7),
+                fontSize: 12,
+              ),
+            ),
+            const Divider(height: 24),
+            statRow(
+              'المهام المضافة',
+              'added',
+              Icons.add_task,
+            ),
+            statRow(
+              'المهام المنجزة',
+              'completed',
+              Icons.task_alt,
+            ),
+            statRow(
+              'جمل من القلب',
+              'feelings',
+              Icons.favorite_border,
+            ),
+            statRow(
+              'أيام تسجيل المشاعر',
+              'moodDays',
+              Icons.mood,
+            ),
+            const Divider(height: 20),
+            Text(
+              'الشعور الأكثر تكرارًا',
+              style: TextStyle(
+                color: textColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              (current['mostMood'] as String).isEmpty
+                  ? 'لم تسجل مشاعر هذا الشهر بعد.'
+                  : current['mostMood'] as String,
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'التغيير في المهام المنجزة: '
+              '${differenceText(
+                current['completed'] as int,
+                previous['completed'] as int,
+              )}',
+              style: TextStyle(
+                color: textColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'الأرقام بتسجل من وقت تفعيل الميزة، '
+              'ومش بتعيد حساب أحداث الشهور السابقة.',
+              style: TextStyle(
+                color: Colors.grey,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ==================== أرشيف الشهور ====================
+
+  Widget monthlyArchiveCard() {
+    final textColor = widget.isDark ? Colors.white : lightText;
+    final now = DateTime.now();
+
+    final availableMonths = <DateTime>[];
+
+    for (final event in monthlyEvents) {
+      try {
+        final date = DateTime.parse(event['date'] ?? '');
+        final month = DateTime(date.year, date.month, 1);
+
+        if (!availableMonths.any(
+          (item) => monthKey(item) == monthKey(month),
+        )) {
+          availableMonths.add(month);
+        }
+      } catch (_) {}
+    }
+
+    availableMonths.sort((a, b) => b.compareTo(a));
+
+    if (!availableMonths.any(
+      (item) => monthKey(item) == monthKey(now),
+    )) {
+      availableMonths.insert(
+        0,
+        DateTime(now.year, now.month, 1),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'أرشيف الشهور',
+              style: TextStyle(
+                color: textColor,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (availableMonths.length == 1)
+              Text(
+                'هيظهر سجل الشهور هنا مع مرور الوقت.',
+                style: TextStyle(color: textColor),
+              ),
+            ...availableMonths.map((month) {
+              final stats = monthlyStats(month);
+
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_month),
+                title: Text(
+                  monthName(month),
+                  style: TextStyle(
+                    color: textColor,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                subtitle: Text(
+                  'إنجازات: ${stats['completed']}'
+                  ' • جمل: ${stats['feelings']}'
+                  ' • مشاعر: ${stats['moodDays']}',
+                ),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: Text(monthName(month)),
+                      content: Text(
+                        'المهام المضافة: ${stats['added']}\n'
+                        'المهام المنجزة: ${stats['completed']}\n'
+                        'جمل من القلب: ${stats['feelings']}\n'
+                        'أيام المشاعر: ${stats['moodDays']}\n'
+                        'الشعور الأكثر تكرارًا: '
+                        '${(stats['mostMood'] as String).isEmpty ? 'لا يوجد' : stats['mostMood']}',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.pop(dialogContext),
+                          child: const Text('إغلاق'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+      // ==================== الواجهة الرئيسية ====================
 
   @override
   void dispose() {
@@ -533,7 +987,6 @@ class _HomePageState extends State<HomePage> {
               ),
             ],
           ),
-
           body: SafeArea(
             child: IndexedStack(
               index: selectedIndex,
@@ -545,7 +998,6 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
-
           bottomNavigationBar: NavigationBar(
             selectedIndex: selectedIndex,
             onDestinationSelected: (index) {
@@ -642,7 +1094,6 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
-
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 15),
           child: Row(
@@ -665,7 +1116,6 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
-
         if (phrasesCount > 0)
           Padding(
             padding: const EdgeInsets.only(
@@ -685,9 +1135,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           ),
-
         const SizedBox(height: 8),
-
         Expanded(
           child: myTasks.isEmpty
               ? Center(
@@ -882,7 +1330,6 @@ class _HomePageState extends State<HomePage> {
           style: TextStyle(color: textColor),
         ),
         const SizedBox(height: 18),
-
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -939,9 +1386,7 @@ class _HomePageState extends State<HomePage> {
             );
           },
         ),
-
         const SizedBox(height: 25),
-
         Text(
           'ألوان الأسبوع',
           style: TextStyle(
@@ -951,7 +1396,6 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         const SizedBox(height: 12),
-
         Card(
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -995,9 +1439,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-
         const SizedBox(height: 12),
-
         Card(
           child: Padding(
             padding: const EdgeInsets.all(15),
@@ -1031,40 +1473,17 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-
         const SizedBox(height: 18),
 
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(15),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'أنا زمان وأنا دلوقتي',
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'مع مرور الوقت، هتقدر ترجع لمهامك وجملك ومشاعرك وتشوف التغييرات اللي حصلت.',
-                  style: TextStyle(color: textColor),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'بص لنفسك من شهر... يمكن أنت اتغيرت أكتر مما تتخيل.',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: lightPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        // المقارنة الشهرية الجديدة.
+        monthlyComparisonCard(),
+
+        const SizedBox(height: 12),
+
+        // أرشيف الشهور.
+        monthlyArchiveCard(),
+
+        const SizedBox(height: 18),
       ],
     );
   }
@@ -1186,7 +1605,6 @@ class _HomePageState extends State<HomePage> {
             onChanged: (_) => widget.onThemeChanged(),
           ),
         ),
-
         Card(
           child: ListTile(
             leading: const Icon(
@@ -1217,7 +1635,6 @@ class _HomePageState extends State<HomePage> {
             },
           ),
         ),
-
         Card(
           child: ListTile(
             leading: const Icon(Icons.info_outline),
@@ -1234,9 +1651,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-
         const SizedBox(height: 20),
-
         Center(
           child: Text(
             'مهامي | كل يوم خطوة جديدة',
