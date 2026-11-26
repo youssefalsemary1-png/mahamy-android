@@ -1,24 +1,20 @@
 import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:timezone/data/latest.dart' as tz_data;
+import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
-// ألوان الوضع الفاتح
-const Color lightBackground = Color(0xFFEAF4FA);
+const Color lightBackground = Color(0xFFFEFAF4);
 const Color lightPrimary = Color(0xFF397A9B);
 const Color lightText = Color(0xFF243B53);
 
-// ألوان الوضع الداكن
 const Color darkBackground = Color(0xFF14212B);
-const Color darkCards = Color(0xFF203747);
+const Color darkCards = Color(0xFF203247);
 const Color darkPrimary = Color(0xFF397A9B);
-const Color darkAccent = Color(0xFFA9D6E8);
+const Color darkAccent = Color(0xFFA0D6E8);
 
-// لون المهام المكتملة
-const Color completedColor = Color(0xFF2EAD62);
+const Color completedColor = Color(0xFFF2EAD6);
 
 final FlutterLocalNotificationsPlugin notifications =
     FlutterLocalNotificationsPlugin();
@@ -30,21 +26,20 @@ Future<void> main() async {
 }
 
 Future<void> initializeNotifications() async {
-  tz_data.initializeTimeZones();
-  tz.setLocalLocation(tz.getLocation('Africa/Cairo'));
+  tz.initializeTimeZones();
+  try {
+    tz.setLocalLocation(tz.getLocation('Africa/Cairo'));
+  } catch (_) {}
 
   const AndroidInitializationSettings androidSettings =
       AndroidInitializationSettings('@mipmap/ic_launcher');
-
   const InitializationSettings settings =
       InitializationSettings(android: androidSettings);
-
   await notifications.initialize(settings);
 
   final androidPlugin = notifications
       .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
-
   await androidPlugin?.requestNotificationsPermission();
   await scheduleAllNotifications();
 }
@@ -52,63 +47,44 @@ Future<void> initializeNotifications() async {
 Future<void> scheduleAllNotifications() async {
   await notifications.cancelAll();
 
-  const AndroidNotificationDetails hourlyDetails =
-      AndroidNotificationDetails(
-    'hourly_reminders',
-    'تذكير الصلاة على النبي',
-    channelDescription: 'تذكير متكرر بالصلاة على النبي ﷺ',
-    importance: Importance.high,
-    priority: Priority.high,
-  );
-
-  const NotificationDetails hourlyNotificationDetails =
-      NotificationDetails(android: hourlyDetails);
-
-  await notifications.periodicallyShow(
-    1,
-    'تذكير جميل ❤️',
-    'هل صليت على النبي اليوم؟ ﷺ',
-    RepeatInterval.hourly,
-    hourlyNotificationDetails,
-    androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-  );
-
-  final List<Map<String, String>> reminders = [
-    {'title': 'ابدأ يومك بنية جميلة 🌅', 'body': 'لا تدع يومك يمر دون إنجاز شيء مفيد.'},
-    {'title': 'خطوة جديدة نحو الأفضل', 'body': 'افعل اليوم شيئًا كنت تؤجله أو تظن أنك لا تستطيع إنجازه.'},
-    {'title': 'اهتم بصحتك 💧', 'body': 'خذ استراحة قصيرة واشرب كوبًا من الماء.'},
-    {'title': 'حافظ على صلاتك', 'body': 'هل أديت فروضك اليوم؟ لا تجعل انشغالك ينسيك صلاتك.'},
-    {'title': 'وقتك ثمين', 'body': 'امنح نفسك بعض الوقت بعيدًا عن الهاتف.'},
-    {'title': 'طوّر نفسك 📚', 'body': 'تعلم معلومة جديدة أو اقرأ شيئًا ينفعك.'},
-    {'title': 'الحمد لله دائمًا', 'body': 'تذكر نعمة جميلة في حياتك واحمد الله عليها.'},
-    {'title': 'راجع يومك 🌙', 'body': 'ما أفضل شيء فعلته اليوم؟ وما الذي يمكنك تحسينه غدًا؟'},
-    {'title': 'استعد ليوم جديد', 'body': 'جهّز ما تحتاجه للغد، ولا تنسَ أن تمنح نفسك الراحة.'},
+  final List<Map<String, String>> reminds = [
+    {'title': 'صحصح', 'body': 'يلا ابدأ يومك، عندك حاجات تعملها'},
+    {'title': 'اهدى كده', 'body': 'خد نفس وروق شوية'},
+    {'title': 'طبطب على نفسك', 'body': 'عملت اللي عليك، كمل'},
+    {'title': 'عاش يا بطل', 'body': 'مكمل وبتعمل اللي عليك'},
+    {'title': 'اشرب مية', 'body': 'قوم اشرب مية وريح دقيقتين'},
+    {'title': 'فكها شوية', 'body': 'اضحك، اليوم هيعدي'},
+    {'title': 'الحمد لله', 'body': 'الحمد لله على كل حاجة'},
+    {'title': 'بص على يومك', 'body': 'شوف عملت ايه النهاردة'},
+    {'title': 'نام بدري', 'body': 'سامح نفسك ونام مرتاح'},
   ];
 
-  const List<int> reminderHours = [7, 9, 11, 13, 15, 17, 19, 21, 22];
+  const List<int> remindHours = [7, 9, 11, 13, 15, 17, 19, 21, 22];
   final now = tz.TZDateTime.now(tz.local);
 
-  for (int i = 0; i < reminders.length; i++) {
-    final hour = reminderHours[i];
-    var scheduledTime = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour);
-    if (!scheduledTime.isAfter(now)) {
+  for (int i = 0; i < reminds.length; i++) {
+    final int hour = remindHours[i];
+    var scheduledTime =
+        tz.TZDateTime(tz.local, now.year, now.month, now.day, hour);
+    if (scheduledTime.isBefore(now)) {
       scheduledTime = scheduledTime.add(const Duration(days: 1));
     }
     await notifications.zonedSchedule(
       100 + i,
-      reminders[i]['title']!,
-      reminders[i]['body']!,
+      reminds[i]['title'],
+      reminds[i]['body'],
       scheduledTime,
       const NotificationDetails(
         android: AndroidNotificationDetails(
           'daily_reminders',
-          'التذكيرات اليومية',
-          channelDescription: 'رسائل تحفيزية وتذكيرات يومية',
-          importance: Importance.high,
+          'تذكيرات يومية',
+          importance: Importance.max,
           priority: Priority.high,
         ),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
       matchDateTimeComponents: DateTimeComponents.time,
     );
   }
@@ -134,17 +110,25 @@ class _MahamyAppState extends State<MahamyApp> {
         useMaterial3: true,
         brightness: Brightness.light,
         scaffoldBackgroundColor: lightBackground,
-        colorScheme: ColorScheme.fromSeed(seedColor: lightPrimary, brightness: Brightness.light),
-        appBarTheme: const AppBarTheme(backgroundColor: lightBackground, foregroundColor: lightText, centerTitle: true),
-        cardTheme: const CardThemeData(color: Colors.white, elevation: 1),
+        colorScheme: ColorScheme.fromSeed(
+            seedColor: lightPrimary, brightness: Brightness.light),
+        appBarTheme: const AppBarTheme(
+            backgroundColor: lightBackground,
+            foregroundColor: lightText,
+            centerTitle: true),
+        cardTheme: const CardTheme(color: Colors.white, elevation: 1),
       ),
       darkTheme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
         scaffoldBackgroundColor: darkBackground,
-        colorScheme: ColorScheme.fromSeed(seedColor: darkPrimary, brightness: Brightness.dark),
-        appBarTheme: const AppBarTheme(backgroundColor: darkBackground, foregroundColor: darkAccent, centerTitle: true),
-        cardTheme: const CardThemeData(color: darkCards, elevation: 1),
+        colorScheme: ColorScheme.fromSeed(
+            seedColor: darkPrimary, brightness: Brightness.dark),
+        appBarTheme: const AppBarTheme(
+            backgroundColor: darkBackground,
+            foregroundColor: darkAccent,
+            centerTitle: true),
+        cardTheme: const CardTheme(color: darkCards, elevation: 1),
       ),
       home: HomePage(isDark: isDark, onThemeChanged: changeTheme),
     );
@@ -154,7 +138,8 @@ class _MahamyAppState extends State<MahamyApp> {
 class HomePage extends StatefulWidget {
   final bool isDark;
   final VoidCallback onThemeChanged;
-  const HomePage({super.key, required this.isDark, required this.onThemeChanged});
+  const HomePage(
+      {super.key, required this.isDark, required this.onThemeChanged});
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -184,14 +169,11 @@ class _HomePageState extends State<HomePage> {
       final loadedFeelings = <String>[];
       final loadedDates = <String>[];
       for (final item in decodedData) {
-        if (item is Map) {
-          loadedTasks.add(item['task']?.toString() ?? '');
-          loadedFinished.add(item['finished'] == true);
-          loadedFeelings.add(item['feeling']?.toString() ?? '');
-          loadedDates.add(item['feelingDate']?.toString() ?? '');
-        }
+        loadedTasks.add(item['task']?.toString() ?? '');
+        loadedFinished.add(item['finished'] == true);
+        loadedFeelings.add(item['feeling']?.toString() ?? '');
+        loadedDates.add(item['feelingDate']?.toString() ?? '');
       }
-      if (!mounted) return;
       setState(() {
         myTasks = loadedTasks;
         isFinished = loadedFinished;
@@ -199,7 +181,7 @@ class _HomePageState extends State<HomePage> {
         feelingDates = loadedDates;
       });
     } catch (e) {
-      debugPrint('خطأ في استرجاع المهام: $e');
+      debugPrint('error: $e');
     }
   }
 
@@ -224,8 +206,8 @@ class _HomePageState extends State<HomePage> {
       isFinished.add(false);
       taskFeelings.add('');
       feelingDates.add('');
-      myController.clear();
     });
+    myController.clear();
     saveTasks();
   }
 
@@ -249,60 +231,70 @@ class _HomePageState extends State<HomePage> {
   Future<void> editTaskFeeling(int index) async {
     if (index < 0 || index >= taskFeelings.length) return;
     final controller = TextEditingController(text: taskFeelings[index]);
-    String? result;
-    try {
-      result = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) {
-          return Directionality(
-            textDirection: TextDirection.rtl,
-            child: AlertDialog(
-              title: const Text('جملة من قلبك ❤️', style: TextStyle(fontWeight: FontWeight.bold)),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('اكتب شعورك تجاه هذه المهمة، حتى لو بكلمة واحدة.'),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: controller,
-                    maxLines: 3,
-                    maxLength: 120,
-                    decoration: InputDecoration(
-                      hintText: 'مثلاً: كنت خايف بس عملتها...',
-                      filled: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                    ),
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('قول اللي حسيت بيه',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('حسيت بايه وانت بتعمل المهمة دي؟'),
+              const SizedBox(height: 14),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLines: 3,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  hintText: 'مثال: كنت مبسوط وانا بعملها',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                    borderSide: BorderSide.none,
                   ),
-                ],
+                ),
               ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
-                TextButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('حفظ')),
-              ],
-            ),
-          );
-        },
-      );
-    } finally {
-      controller.dispose();
-    }
-    if (!mounted || result == null) return;
-    if (index >= taskFeelings.length) return;
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء')),
+            TextButton(
+                onPressed: () =>
+                    Navigator.pop(dialogContext, controller.text.trim()),
+                child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (!mounted || result == null || result.isEmpty) return;
     setState(() {
-      taskFeelings[index] = result!;
-      feelingDates[index] = result.isEmpty ? '' : DateTime.now().toIso8601String();
+      taskFeelings[index] = result;
+      feelingDates[index] =
+          result.isEmpty ? '' : DateTime.now().toIso8601String();
     });
-    await saveTasks();
+    saveTasks();
   }
 
   void openFeelingsHistory() {
-    final entries = <Map<String, String>>[];
+    final List<Map<String, String>> entries = [];
     for (int i = 0; i < myTasks.length; i++) {
       if (taskFeelings[i].trim().isNotEmpty) {
-        entries.add({'task': myTasks[i], 'feeling': taskFeelings[i], 'date': feelingDates[i]});
+        entries.add({
+          'task': myTasks[i],
+          'feeling': taskFeelings[i],
+          'date': feelingDates[i]
+        });
       }
     }
-    Navigator.push(context, MaterialPageRoute(builder: (context) => FeelingsHistoryPage(entries: entries)));
+    Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (context) => FeelingsHistoryPage(entries: entries)));
   }
 
   @override
@@ -315,19 +307,28 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final bool dark = widget.isDark;
     final Color textColor = dark ? Colors.white : lightText;
-    final Color primaryColor = dark ? darkAccent : lightPrimary;
-    final Color inputColor = dark ? darkCards : Colors.white;
+    final Color primaryColor = dark ? darkCards : lightPrimary;
+    final Color basicColor = dark ? Colors.white : lightPrimary;
     final int doneCount = isFinished.where((e) => e == true).length;
-    final int phrasesCount = taskFeelings.where((e) => e.trim().isNotEmpty).length;
+    final int phrasesCount =
+        taskFeelings.where((e) => e.trim().isNotEmpty).length;
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('مهامي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 23)),
+          title: const Text('مهامي',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 23)),
           actions: [
-            IconButton(onPressed: openFeelingsHistory, tooltip: 'كلماتي وتجربتي', icon: const Icon(Icons.favorite_outline, size: 25)),
-            IconButton(onPressed: widget.onThemeChanged, tooltip: dark ? 'الوضع الفاتح' : 'الوضع الداكن', icon: Icon(dark ? Icons.light_mode : Icons.dark_mode, size: 25)),
+            IconButton(
+                onPressed: openFeelingsHistory,
+                tooltip: 'مشاعري وذكرياتي',
+                icon: const Icon(Icons.favorite_outline, size: 25)),
+            IconButton(
+                onPressed: widget.onThemeChanged,
+                tooltip: dark ? 'الوضع الفاتح' : 'الوضع الداكن',
+                icon: Icon(dark ? Icons.light_mode : Icons.dark_mode,
+                    size: 25)),
           ],
         ),
         body: Column(
@@ -340,20 +341,25 @@ class _HomePageState extends State<HomePage> {
                     child: TextField(
                       controller: myController,
                       onSubmitted: (_) => addNewTask(),
-                      style: TextStyle(color: textColor),
+                      style: TextStyle(color: textColor, fontSize: 18),
                       decoration: InputDecoration(
                         hintText: 'اكتب مهمة جديدة...',
-                        filled: true,
-                        fillColor: inputColor,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none),
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   ElevatedButton(
                     onPressed: addNewTask,
-                    style: ElevatedButton.styleFrom(backgroundColor: primaryColor, foregroundColor: dark ? darkBackground : Colors.white, padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 18)),
-                    child: const Text('إضافة', style: TextStyle(fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryColor,
+                        foregroundColor: dark ? darkBackground : Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 16, horizontal: 18)),
+                    child: const Text('إضافة',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),
@@ -363,67 +369,101 @@ class _HomePageState extends State<HomePage> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('عندك ${myTasks.length} مهمة', style: TextStyle(color: textColor)),
-                  Text('أنجزت $doneCount', style: const TextStyle(color: completedColor, fontWeight: FontWeight.bold)),
+                  Text('عندك ${myTasks.length} مهمة',
+                      style: TextStyle(
+                          color: textColor, fontWeight: FontWeight.bold)),
+                  Text('أنجزت $doneCount',
+                      style: const TextStyle(color: completedColor)),
                 ],
               ),
             ),
             if (phrasesCount > 0)
               Padding(
-                padding: const EdgeInsets.only(right: 15, left: 15, top: 8),
+                padding:
+                    const EdgeInsets.only(right: 15, left: 15, top: 8),
                 child: Align(
                   alignment: Alignment.centerRight,
-                  child: Text('كتبت $phrasesCount جملة من قلبك ❤️', style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold, fontSize: 13)),
+                  child: Text('كتبت $phrasesCount جملة',
+                      style: TextStyle(
+                          color: basicColor,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13)),
                 ),
               ),
             const SizedBox(height: 10),
-            Expanded(
-              child: myTasks.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.task_alt, size: 70, color: primaryColor),
-                          const SizedBox(height: 12),
-                          Text('يوم جديد وفرصة جديدة!', style: TextStyle(color: textColor, fontSize: 19, fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 8),
-                          Text('أضف أول مهمة وابدأ إنجاز يومك', style: TextStyle(color: textColor, fontSize: 14)),
-                        ],
+            if (myTasks.isEmpty)
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.task_alt, size: 70, color: primaryColor),
+                  const SizedBox(height: 12),
+                  Text('ابدأ من هنا',
+                      style: TextStyle(
+                          color: textColor,
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text('أضف أول مهمة وابدأ يومك',
+                      style: TextStyle(color: textColor, fontSize: 14)),
+                ],
+              )
+            else
+              Expanded(
+                child: ListView.builder(
+                  itemCount: myTasks.length,
+                  itemBuilder: (context, index) {
+                    final bool finished = isFinished[index];
+                    final String feeling = taskFeelings[index];
+                    return Card(
+                      margin: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 5),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        leading: Checkbox(
+                            value: finished,
+                            activeColor: completedColor,
+                            checkColor: Colors.white,
+                            onChanged: (value) => toggleTask(index, value)),
+                        title: Text(myTasks[index],
+                            style: TextStyle(
+                                color: finished ? completedColor : textColor,
+                                fontWeight: finished
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                decoration: finished
+                                    ? TextDecoration.lineThrough
+                                    : null)),
+                        subtitle: feeling.isNotEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(feeling,
+                                    style: TextStyle(
+                                        color: primaryColor, fontSize: 13)),
+                              )
+                            : null,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                                icon: const Icon(Icons.favorite_border,
+                                    size: 20),
+                                onPressed: () => editTaskFeeling(index),
+                                tooltip: 'جملة من القلب'),
+                            IconButton(
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 20, color: Colors.redAccent),
+                                onPressed: () => deleteTask(index),
+                                tooltip: 'حذف'),
+                          ],
+                        ),
                       ),
-                    )
-                  : ListView.builder(
-                      itemCount: myTasks.length,
-                      itemBuilder: (context, index) {
-                        final bool finished = isFinished[index];
-                        final String feeling = taskFeelings[index];
-                        return Card(
-                          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            leading: Checkbox(value: finished, activeColor: completedColor, checkColor: Colors.white, onChanged: (value) => toggleTask(index, value)),
-                            title: Text(
-                              myTasks[index],
-                              style: TextStyle(color: finished ? completedColor : textColor, fontWeight: finished ? FontWeight.bold : FontWeight.normal, decoration: finished ? TextDecoration.lineThrough : null),
-                            ),
-                            subtitle: feeling.isNotEmpty
-                                ? Padding(
-                                    padding: const EdgeInsets.only(top: 6),
-                                    child: Text('❤️ $feeling', style: TextStyle(color: primaryColor, fontSize: 13)),
-                                  )
-                                : null,
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(icon: const Icon(Icons.favorite_border, size: 20), onPressed: () => editTaskFeeling(index), tooltip: 'جملة من قلبك'),
-                                IconButton(icon: const Icon(Icons.delete_outline, size: 20, color: Colors.redAccent), onPressed: () => deleteTask(index), tooltip: 'حذف'),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
+                    );
+                  },
+                ),
+              ),
           ],
         ),
       ),
@@ -431,7 +471,6 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-// صفحة كل الجمل والتجارب - دي اللي كانت ناقصة
 class FeelingsHistoryPage extends StatelessWidget {
   final List<Map<String, String>> entries;
   const FeelingsHistoryPage({super.key, required this.entries});
@@ -451,23 +490,34 @@ class FeelingsHistoryPage extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('كلماتي وتجربتي ❤️', style: TextStyle(fontWeight: FontWeight.bold))),
+        appBar: AppBar(
+            title: const Text('ذكرياتي',
+                style: TextStyle(fontWeight: FontWeight.bold))),
         body: entries.isEmpty
-            ? const Center(child: Text('لسه مكتبتيش أي جملة\nجربي تضيفي جملة لمهمة من قلبك', textAlign: TextAlign.center, style: TextStyle(fontSize: 16)))
+            ? const Center(
+                child: Text('لسه مفيش حاجة مكتوبة هنا',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 16)))
             : ListView.builder(
                 itemCount: entries.length,
                 itemBuilder: (context, i) {
                   final e = entries[i];
                   return Card(
-                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    margin: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 6),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
                     child: ListTile(
-                      title: Text(e['task'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      title: Text(e['task'] ?? '',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold)),
                       subtitle: Padding(
                         padding: const EdgeInsets.only(top: 6),
-                        child: Text('❤️ ${e['feeling'] ?? ''}'),
+                        child: Text(e['feeling'] ?? ''),
                       ),
-                      trailing: Text(formatDate(e['date'] ?? ''), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                      trailing: Text(formatDate(e['date'] ?? ''),
+                          style: const TextStyle(
+                              fontSize: 12, color: Colors.grey)),
                     ),
                   );
                 },
