@@ -26,32 +26,35 @@ jobs:
         with:
           channel: stable
 
-      - name: Create Android project files
+      - name: Create Android project
         run: flutter create --platforms=android --project-name mahamy .
 
-      - name: Enable Core Library Desugaring
+      - name: Configure Android notifications
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          kts = Path("android/app/build.gradle.kts")
-          groovy = Path("android/app/build.gradle")
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle")
+          ]
 
-          if kts.exists():
-              path = kts
-              content = path.read_text()
-              flag = "isCoreLibraryDesugaringEnabled = true"
-              dependency = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
-          elif groovy.exists():
-              path = groovy
-              content = path.read_text()
-              flag = "coreLibraryDesugaringEnabled true"
-              dependency = "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
-          else:
+          gradle = next((p for p in candidates if p.exists()), None)
+
+          if gradle is None:
               raise RuntimeError("Gradle app file not found")
 
-          if "Core Library Desugaring" not in content and flag not in content:
+          content = gradle.read_text()
+
+          if gradle.suffix == ".kts":
+              flag = "isCoreLibraryDesugaringEnabled = true"
+              dependency = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
+          else:
+              flag = "coreLibraryDesugaringEnabled true"
+              dependency = "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
+
+          if flag not in content:
               content, count = re.subn(
                   r'(compileOptions\s*\{)',
                   r'\1\n        ' + flag,
@@ -68,17 +71,10 @@ jobs:
               else:
                   content += "\ndependencies {\n    " + dependency + "\n}\n"
 
-          path.write_text(content)
-          print("Desugaring configured successfully.")
-          PY
-
-      - name: Configure notification permissions
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          gradle.write_text(content)
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
-          content = manifest.read_text()
+          xml = manifest.read_text()
 
           permissions = [
               '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
@@ -86,45 +82,44 @@ jobs:
           ]
 
           for permission in permissions:
-              if permission not in content:
-                  content = content.replace(
+              if permission not in xml:
+                  xml = xml.replace(
                       '<application',
                       permission + '\n\n    <application',
                       1
                   )
 
           receivers = '''
-                  <receiver
-                      android:exported="false"
-                      android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/>
-
-                  <receiver
-                      android:exported="false"
-                      android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
-                      <intent-filter>
-                          <action android:name="android.intent.action.BOOT_COMPLETED"/>
-                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
-                          <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
-                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
-                      </intent-filter>
-                  </receiver>
+              <receiver
+                  android:exported="false"
+                  android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/>
+              <receiver
+                  android:exported="false"
+                  android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+                  <intent-filter>
+                      <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                      <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                      <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                      <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+                  </intent-filter>
+              </receiver>
           '''
 
-          if "ScheduledNotificationReceiver" not in content:
-              content = content.replace(
+          if "ScheduledNotificationReceiver" not in xml:
+              xml = xml.replace(
                   '</application>',
                   receivers + '\n    </application>',
                   1
               )
 
-          manifest.write_text(content)
-          print("Notification configuration added successfully.")
+          manifest.write_text(xml)
+          print("Android notification configuration completed.")
           PY
 
       - name: Get packages
         run: flutter pub get
 
-      - name: Generate App Icon
+      - name: Generate app icon
         run: dart run flutter_launcher_icons
 
       - name: Build APK
